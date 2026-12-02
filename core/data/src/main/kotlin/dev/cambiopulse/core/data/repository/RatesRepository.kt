@@ -76,4 +76,11 @@ interface RatesRepository {
         pairCode: String,
         currentlyFavorite: Boolean,
     )
+
+    /**
+     * Remove todos os dados armazenados localmente (cache de cotações, histórico e favoritos).
+     *
+     * @return Sem retorno.
+     */
+    suspend fun clearAllLocalData()
 }

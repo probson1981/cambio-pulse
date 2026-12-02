@@ -10,6 +10,7 @@
  */
 package dev.cambiopulse.core.data.repository
 
+import dev.cambiopulse.core.data.mapper.isValidForPersistence
 import dev.cambiopulse.core.data.mapper.toDomain
 import dev.cambiopulse.core.data.mapper.toEntity
 import dev.cambiopulse.core.database.dao.RateDao
@@ -17,6 +18,7 @@ import dev.cambiopulse.core.database.entity.FavoritePairEntity
 import dev.cambiopulse.core.model.CurrencyRate
 import dev.cambiopulse.core.model.HistoricalPoint
 import dev.cambiopulse.core.model.HistoryPeriod
+import dev.cambiopulse.core.model.PairCodeValidator
 import dev.cambiopulse.core.network.AwesomeApiService
 import java.io.IOException
 import javax.inject.Inject
@@ -67,7 +69,7 @@ class OfflineFirstRatesRepository @Inject constructor(
         val response = apiService.getLastRates()
         val syncedAt = System.currentTimeMillis()
         val entities = response.values
-            .filter { it.code.isNotBlank() && it.codein.isNotBlank() }
+            .filter { dto -> dto.isValidForPersistence() }
             .map { dto -> dto.toEntity(syncedAtEpochMillis = syncedAt) }
 
         if (entities.isNotEmpty()) {
@@ -91,34 +93,40 @@ class OfflineFirstRatesRepository @Inject constructor(
         }
 
     /**
-     * Busca o histórico na API, ordena cronologicamente do mais antigo ao mais recente
-     * e substitui os registros correspondentes no banco local.
+     * Valida o formato do par contra Path Injection, busca o histórico na API, ordena
+     * cronologicamente do mais antigo ao mais recente e atualiza o cache local.
      *
      * @param pairCode Código do par de moedas.
      * @param period Janela histórica desejada.
-     * @return [Result.success] em sucesso ou [Result.failure] em erro de comunicação/parse.
+     * @return [Result.success] em sucesso ou [Result.failure] em código inválido/erro de comunicação.
      */
     override suspend fun syncHistory(
         pairCode: String,
         period: HistoryPeriod,
-    ): Result<Unit> = runSyncSafely {
-        val response = apiService.getDailyHistory(pair = pairCode, days = period.days)
-        val sortedEntities = response
-            .map { dto -> dto.toEntity(pairCode = pairCode, periodDays = period.days) }
-            .filter { entity -> entity.timestampEpochSeconds > 0L }
-            .sortedBy { entity -> entity.timestampEpochSeconds }
+    ): Result<Unit> {
+        if (!PairCodeValidator.isValidPairCode(pairCode)) {
+            return Result.failure(IllegalArgumentException("Invalid pair code format"))
+        }
 
-        if (sortedEntities.isNotEmpty()) {
-            rateDao.replaceHistory(
-                pairCode = pairCode,
-                periodDays = period.days,
-                points = sortedEntities,
-            )
+        return runSyncSafely {
+            val response = apiService.getDailyHistory(pair = pairCode, days = period.days)
+            val sortedEntities = response
+                .filter { dto -> dto.isValidForPersistence() }
+                .map { dto -> dto.toEntity(pairCode = pairCode, periodDays = period.days) }
+                .sortedBy { entity -> entity.timestampEpochSeconds }
+
+            if (sortedEntities.isNotEmpty()) {
+                rateDao.replaceHistory(
+                    pairCode = pairCode,
+                    periodDays = period.days,
+                    points = sortedEntities,
+                )
+            }
         }
     }
 
     /**
-     * Adiciona ou remove o par na tabela isolada de favoritos conforme estado anterior.
+     * Adiciona ou remove o par na tabela isolada de favoritos após validar o formato do par.
      *
      * @param pairCode Código do par de moedas.
      * @param currentlyFavorite Indica se o par já estava favoritado antes do clique.
@@ -128,11 +136,23 @@ class OfflineFirstRatesRepository @Inject constructor(
         pairCode: String,
         currentlyFavorite: Boolean,
     ) {
+        if (!PairCodeValidator.isValidPairCode(pairCode)) {
+            return
+        }
         if (currentlyFavorite) {
             rateDao.removeFavorite(pairCode)
         } else {
             rateDao.addFavorite(FavoritePairEntity(pairCode = pairCode))
         }
+    }
+
+    /**
+     * Apaga todos os dados locais armazenados no banco Room em conformidade com a LGPD.
+     *
+     * @return Sem retorno.
+     */
+    override suspend fun clearAllLocalData() {
+        rateDao.clearAllLocalData()
     }
 
     /**

@@ -68,8 +68,24 @@ sequenceDiagram
 2. **`BigDecimal` para valores monetários:** elimina erros de precisão binária de `Double`/`Float` tanto na conversão cruzada quanto na exibição.
 3. **Gráfico nativo em Jetpack Compose `Canvas`:** evita dependências pesadas de terceiros e demonstra domínio de desenho 2D, animações e gestos táteis (`pointerInput`).
 4. **KSP no lugar de `kapt`:** compilação mais rápida para Hilt e Room com Kotlin 2.1+.
-5. **Segurança e Sandbox (Princípio do Menor Privilégio):** solicita apenas `INTERNET` e `ACCESS_NETWORK_STATE`, bloqueia tráfego HTTP não criptografado (`usesCleartextTraffic="false"`), desativa `allowBackup` e restringe logs HTTP a `BuildConfig.DEBUG`.
-6. **Qualidade automatizada:** `Detekt` configurado com regra `MagicNumber` ativa e CI no GitHub Actions validando lint estático, testes unitários e build Debug.
+5. **Segurança, LGPD e Sandbox (OWASP MASVS):** solicita apenas `INTERNET` e `ACCESS_NETWORK_STATE`, bloqueia HTTP em texto claro e CAs de usuário (`network_security_config.xml`), bloqueia backups em nuvem/D2D (`data_extraction_rules.xml`), valida parâmetros contra *Path Injection* (`PairCodeValidator`), limita payloads HTTP a `1 MiB` (`MaxResponseSizeInterceptor`), ativa Anti-Tapjacking (`filterTouchesWhenObscured`), oferece diálogo de transparência LGPD com exclusão total de dados locais e remove logs em release via ProGuard. Veja [PRIVACY.md](PRIVACY.md) e [SECURITY.md](SECURITY.md).
+6. **Qualidade automatizada:** `Detekt` configurado com regra `MagicNumber` ativa e CI no GitHub Actions (`permissions: contents: read`) validando lint estático, testes unitários, build Debug e publicação do APK como artefato, além de `Dependabot` semanal.
+
+---
+
+## Arquitetura em 3 Camadas dentro do Sandbox
+
+```mermaid
+flowchart TB
+    subgraph SANDBOX["Android Application Sandbox (UID Linux único + Sem Backup Nuvem/D2D)"]
+        L1["1. Apresentação (:app, :feature:rates, :feature:converter)<br/>Jetpack Compose · Material 3 · UDF · Anti-Tapjacking · Diálogo LGPD"]
+        L2["2. Domínio (:core:model — JVM Puro)<br/>CurrencyConverter (BigDecimal) · PairCodeValidator · SecurityContract"]
+        L3["3. Dados (:core:data, :core:network, :core:database)<br/>OfflineFirstRatesRepository · OkHttp Hardened (Max 1MiB) · Room SSOT"]
+        L1 --> L2
+        L1 --> L3
+        L3 --> L2
+    end
+```
 
 ---
 
@@ -105,9 +121,10 @@ cambio-pulse/
 
 ## Como Executar e Testar
 
-### Pré-requisitos
-- **Android Studio** (Meerkat / Narwhal ou superior, já inclui **JDK 17** e **Android SDK**)
-- Dispositivo Android físico (Android 8.0+ / API 26+) ou Emulador (AVD)
+### Opções de Ambiente (Com ou Sem Android Studio)
+- **Opção A — Sem Android Studio (mais leve):** instale apenas **Temurin JDK 17** + **Android Command-Line Tools** (`sdkmanager` + `adb`) e execute no celular físico via USB (opcionalmente espelhando com `scrcpy`) ou no emulador oficial via CLI.
+- **Opção B — Zero instalação local (GitHub Actions):** a cada *push* na branch `main`, o workflow de CI roda `detekt`, os testes unitários e disponibiliza o `cambio-pulse-debug-apk` pronto para download na aba *Actions*.
+- **Opção C — Android Studio:** abra a pasta do projeto (`File -> Open`) para sincronizar o Gradle e rodar no Emulador (AVD) ou dispositivo físico.
 
 ### Comandos de Verificação (Terminal)
 
@@ -115,7 +132,7 @@ cambio-pulse/
 # Análise estática (inclui verificação de números mágicos e regras Compose)
 .\gradlew.bat detekt
 
-# Testes unitários JVM (domínio, repositório offline-first e ViewModels com Turbine)
+# Testes unitários JVM (domínio, segurança de rede, repositório offline-first e ViewModels com Turbine)
 .\gradlew.bat testDebugUnitTest :core:model:test
 
 # Build do APK de debug

@@ -7,10 +7,11 @@
  * Conteúdo:
  * - [toEntity]: conversores de [RateDto] e [HistoryPointDto] para entidades Room.
  * - [toDomain]: conversores de [RateWithFavorite] e [HistoryPointEntity] para modelos de domínio.
+ * - [isValidForPersistence]: validação anti-Cache Poisoning de DTOs externos.
  * - [parseDecimalSafely]: parser seguro para valores decimais textuais.
  * - [parseTimestampSafely]: parser seguro para timestamps Unix textuais.
  * - [resolveCategory]: classifica o ativo entre fiduciário e criptomoeda.
- * - [extractBaseCurrencyName]: extrai o nome principal da moeda antes da barra.
+ * - [extractBaseCurrencyName]: extrai e higieniza o nome principal da moeda.
  */
 package dev.cambiopulse.core.data.mapper
 
@@ -21,11 +22,36 @@ import dev.cambiopulse.core.model.CurrencyCategory
 import dev.cambiopulse.core.model.CurrencyConstants
 import dev.cambiopulse.core.model.CurrencyRate
 import dev.cambiopulse.core.model.HistoricalPoint
+import dev.cambiopulse.core.model.PairCodeValidator
 import dev.cambiopulse.core.network.dto.HistoryPointDto
 import dev.cambiopulse.core.network.dto.RateDto
 import java.math.BigDecimal
 
-private const val NAME_DELIMITER: String = "/"
+/**
+ * Valida se o [RateDto] recebido da API possui códigos seguros, valor de compra positivo
+ * e timestamp válido, prevenindo envenenamento do cache local (Cache Poisoning).
+ *
+ * @return `true` se o registro for seguro e íntegro para persistência no Room.
+ */
+fun RateDto.isValidForPersistence(): Boolean {
+    val normalizedCode = code.trim().uppercase()
+    val normalizedTarget = codein.trim().uppercase()
+    val parsedBid = parseDecimalSafely(bid)
+    val parsedTimestamp = parseTimestampSafely(timestamp)
+
+    return PairCodeValidator.isValidCurrencyCode(normalizedCode) &&
+        PairCodeValidator.isValidCurrencyCode(normalizedTarget) &&
+        parsedBid > BigDecimal.ZERO &&
+        parsedTimestamp > 0L
+}
+
+/**
+ * Valida se o [HistoryPointDto] recebido da API contém valor positivo e timestamp válido.
+ *
+ * @return `true` se o ponto histórico estiver apto para gravação no banco local.
+ */
+fun HistoryPointDto.isValidForPersistence(): Boolean =
+    parseDecimalSafely(bid) > BigDecimal.ZERO && parseTimestampSafely(timestamp) > 0L
 
 /**
  * Converte um [RateDto] recebido da AwesomeAPI em uma entidade [RateEntity] para persistência.
@@ -138,16 +164,16 @@ fun resolveCategory(currencyCode: String): CurrencyCategory =
     }
 
 /**
- * Extrai o nome amigável da moeda base a partir do formato `"Moeda Origem/Moeda Destino"`.
+ * Extrai e higieniza o nome amigável da moeda base a partir do formato bruto da API.
  *
  * @param rawName Nome bruto retornado pela API.
- * @param fallbackCode Código da moeda utilizado caso o nome venha vazio.
- * @return Nome limpo da moeda base para exibição na interface.
+ * @param fallbackCode Código da moeda utilizado caso o nome após sanitização fique vazio.
+ * @return Nome limpo e limitado da moeda base para exibição segura na interface.
  */
 fun extractBaseCurrencyName(
     rawName: String,
     fallbackCode: String,
-): String {
-    val basePart = rawName.substringBefore(NAME_DELIMITER).trim()
-    return basePart.ifEmpty { fallbackCode }
-}
+): String = PairCodeValidator.sanitizeDisplayName(
+    rawName = rawName,
+    fallbackCode = fallbackCode,
+)

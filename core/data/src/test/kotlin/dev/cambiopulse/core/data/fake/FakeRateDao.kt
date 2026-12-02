@@ -135,4 +135,31 @@ class FakeRateDao : RateDao {
     override suspend fun insertHistory(points: List<HistoryPointEntity>) {
         historyFlow.value = historyFlow.value + points
     }
+
+    /**
+     * Limpa todas as cotações em cache na memória.
+     *
+     * @return Sem retorno.
+     */
+    override suspend fun deleteAllRates() {
+        ratesFlow.value = emptyMap()
+    }
+
+    /**
+     * Limpa todos os favoritos armazenados na memória.
+     *
+     * @return Sem retorno.
+     */
+    override suspend fun deleteAllFavorites() {
+        favoritesFlow.value = emptySet()
+    }
+
+    /**
+     * Limpa todo o histórico armazenado na memória.
+     *
+     * @return Sem retorno.
+     */
+    override suspend fun deleteAllHistory() {
+        historyFlow.value = emptyList()
+    }
 }

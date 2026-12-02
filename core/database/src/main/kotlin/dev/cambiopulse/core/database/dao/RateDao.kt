@@ -161,4 +161,40 @@ interface RateDao {
         deleteHistory(pairCode = pairCode, periodDays = periodDays)
         insertHistory(points = points)
     }
+
+    /**
+     * Remove todas as cotações armazenadas no cache local.
+     *
+     * @return Sem retorno.
+     */
+    @Query("DELETE FROM ${DatabaseConstants.TABLE_RATES}")
+    suspend fun deleteAllRates()
+
+    /**
+     * Remove todos os pares marcados como favoritos no banco local.
+     *
+     * @return Sem retorno.
+     */
+    @Query("DELETE FROM ${DatabaseConstants.TABLE_FAVORITE_PAIRS}")
+    suspend fun deleteAllFavorites()
+
+    /**
+     * Remove todos os pontos históricos armazenados offline.
+     *
+     * @return Sem retorno.
+     */
+    @Query("DELETE FROM ${DatabaseConstants.TABLE_HISTORY_POINTS}")
+    suspend fun deleteAllHistory()
+
+    /**
+     * Apaga de forma atômica todos os dados locais do usuário e do cache (conformidade LGPD).
+     *
+     * @return Sem retorno.
+     */
+    @Transaction
+    suspend fun clearAllLocalData() {
+        deleteAllRates()
+        deleteAllFavorites()
+        deleteAllHistory()
+    }
 }

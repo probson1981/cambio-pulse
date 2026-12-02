@@ -81,4 +81,13 @@ class FakeConverterRatesRepository : RatesRepository {
         pairCode: String,
         currentlyFavorite: Boolean,
     ) = Unit
+
+    /**
+     * Limpa todas as cotações em memória no fake do conversor.
+     *
+     * @return Sem retorno.
+     */
+    override suspend fun clearAllLocalData() {
+        ratesFlow.value = emptyList()
+    }
 }

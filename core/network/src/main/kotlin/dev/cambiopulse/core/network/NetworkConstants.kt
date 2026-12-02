@@ -20,6 +20,8 @@ object NetworkConstants {
     const val CONNECT_TIMEOUT_SECONDS: Long = 15L
     const val READ_TIMEOUT_SECONDS: Long = 15L
     const val WRITE_TIMEOUT_SECONDS: Long = 15L
+    const val CALL_TIMEOUT_SECONDS: Long = 30L
+    const val MAX_RESPONSE_SIZE_BYTES: Long = 1_048_576L
 
     const val USER_AGENT_HEADER: String = "User-Agent"
     const val USER_AGENT_VALUE: String = "CambioPulse-Android/1.0"

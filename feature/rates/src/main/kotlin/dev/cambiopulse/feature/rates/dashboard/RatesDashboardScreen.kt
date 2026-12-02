@@ -25,6 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -33,9 +34,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.foundation.layout.Row
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -46,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.cambiopulse.feature.rates.dashboard.components.OfflineBanner
+import dev.cambiopulse.feature.rates.dashboard.components.PrivacySecurityDialog
 import dev.cambiopulse.feature.rates.dashboard.components.RateListItem
 
 private val SCREEN_HORIZONTAL_PADDING = 16.dp
@@ -95,6 +100,14 @@ fun RatesDashboardContent(
     onRateClick: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    if (uiState.isPrivacyDialogVisible) {
+        PrivacySecurityDialog(
+            securityReport = uiState.securityReport,
+            onClearLocalData = { onEvent(RatesDashboardEvent.ClearLocalDataRequested) },
+            onDismiss = { onEvent(RatesDashboardEvent.DismissPrivacyDialog) },
+        )
+    }
+
     Column(modifier = modifier.fillMaxSize()) {
         TopAppBar(
             title = {
@@ -104,6 +117,12 @@ fun RatesDashboardContent(
                 )
             },
             actions = {
+                IconButton(onClick = { onEvent(RatesDashboardEvent.OpenPrivacyDialog) }) {
+                    Icon(
+                        imageVector = Icons.Rounded.VerifiedUser,
+                        contentDescription = "Privacidade e Segurança",
+                    )
+                }
                 IconButton(onClick = { onEvent(RatesDashboardEvent.RefreshRequested) }) {
                     Icon(
                         imageVector = Icons.Rounded.Refresh,
@@ -153,6 +172,40 @@ fun RatesDashboardContent(
                     onClick = { onEvent(RatesDashboardEvent.FilterSelected(filter)) },
                     label = { Text(filter.label) },
                 )
+            }
+        }
+
+        if (uiState.isLocalDataClearedMessageVisible) {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(
+                        start = SCREEN_HORIZONTAL_PADDING,
+                        end = SCREEN_HORIZONTAL_PADDING,
+                        bottom = VERTICAL_SPACING,
+                    ),
+                shape = RoundedCornerShape(SEARCH_CORNER_RADIUS),
+                color = MaterialTheme.colorScheme.primaryContainer,
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = SCREEN_HORIZONTAL_PADDING, vertical = LIST_ITEM_SPACING),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = "Cache e favoritos apagados com sucesso.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(
+                        onClick = { onEvent(RatesDashboardEvent.DismissDataClearedMessage) },
+                    ) {
+                        Text("OK")
+                    }
+                }
             }
         }
 

@@ -12,6 +12,8 @@ package dev.cambiopulse.feature.rates
 import app.cash.turbine.test
 import dev.cambiopulse.core.model.CurrencyCategory
 import dev.cambiopulse.core.model.CurrencyRate
+import dev.cambiopulse.core.model.EnvironmentSecurityReport
+import dev.cambiopulse.core.model.SecurityEnvironmentProvider
 import dev.cambiopulse.feature.rates.dashboard.RateFilter
 import dev.cambiopulse.feature.rates.dashboard.RatesDashboardConstants
 import dev.cambiopulse.feature.rates.dashboard.RatesDashboardEvent
@@ -37,6 +39,10 @@ class RatesDashboardViewModelTest {
 
     @get:Rule
     val mainDispatcherRule = MainDispatcherRule()
+
+    private val defaultSecurityProvider = object : SecurityEnvironmentProvider {
+        override fun inspect(): EnvironmentSecurityReport = EnvironmentSecurityReport()
+    }
 
     private val usdRate = CurrencyRate(
         pairCode = "USD-BRL",
@@ -78,7 +84,10 @@ class RatesDashboardViewModelTest {
         val repository = FakeRatesRepository().apply {
             syncedRatesPayload = listOf(usdRate, btcRate)
         }
-        val viewModel = RatesDashboardViewModel(repository)
+        val viewModel = RatesDashboardViewModel(
+            ratesRepository = repository,
+            securityEnvironmentProvider = defaultSecurityProvider,
+        )
 
         viewModel.uiState.test {
             val loadedState = awaitItem()
@@ -108,7 +117,10 @@ class RatesDashboardViewModelTest {
         val repository = FakeRatesRepository().apply {
             syncedRatesPayload = listOf(usdRate, btcRate)
         }
-        val viewModel = RatesDashboardViewModel(repository)
+        val viewModel = RatesDashboardViewModel(
+            ratesRepository = repository,
+            securityEnvironmentProvider = defaultSecurityProvider,
+        )
 
         viewModel.uiState.test {
             awaitItem()
@@ -136,7 +148,10 @@ class RatesDashboardViewModelTest {
             ratesFlow.value = listOf(usdRate)
             shouldFailSyncRates = true
         }
-        val viewModel = RatesDashboardViewModel(repository)
+        val viewModel = RatesDashboardViewModel(
+            ratesRepository = repository,
+            securityEnvironmentProvider = defaultSecurityProvider,
+        )
 
         viewModel.uiState.test {
             val state = awaitItem()
@@ -157,13 +172,54 @@ class RatesDashboardViewModelTest {
         val repository = FakeRatesRepository().apply {
             shouldFailSyncRates = true
         }
-        val viewModel = RatesDashboardViewModel(repository)
+        val viewModel = RatesDashboardViewModel(
+            ratesRepository = repository,
+            securityEnvironmentProvider = defaultSecurityProvider,
+        )
 
         viewModel.uiState.test {
             val state = awaitItem()
             assertFalse(state.isOfflineMode)
             assertNotNull(state.errorMessage)
             assertTrue(state.rates.isEmpty())
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    /**
+     * Garante abertura do diálogo de Privacidade com relatório de segurança e limpeza total LGPD.
+     *
+     * @return Sem retorno (validação por asserções).
+     */
+    @Test
+    fun `privacy dialog exposes security report and clears local data on request`() = runTest {
+        val repository = FakeRatesRepository().apply {
+            syncedRatesPayload = listOf(usdRate, btcRate)
+        }
+        val flaggedProvider = object : SecurityEnvironmentProvider {
+            override fun inspect(): EnvironmentSecurityReport =
+                EnvironmentSecurityReport(isTestKeysBuild = true)
+        }
+        val viewModel = RatesDashboardViewModel(
+            ratesRepository = repository,
+            securityEnvironmentProvider = flaggedProvider,
+        )
+
+        viewModel.uiState.test {
+            val loaded = awaitItem()
+            assertEquals(2, loaded.rates.size)
+            assertTrue(loaded.securityReport.hasWarnings)
+
+            viewModel.onEvent(RatesDashboardEvent.OpenPrivacyDialog)
+            val dialogOpen = awaitItem()
+            assertTrue(dialogOpen.isPrivacyDialogVisible)
+
+            viewModel.onEvent(RatesDashboardEvent.ClearLocalDataRequested)
+            val cleared = awaitItem()
+            assertFalse(cleared.isPrivacyDialogVisible)
+            assertTrue(cleared.rates.isEmpty())
+            assertTrue(cleared.isLocalDataClearedMessageVisible)
+
             cancelAndIgnoreRemainingEvents()
         }
     }

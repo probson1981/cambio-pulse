@@ -18,6 +18,7 @@ import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
 import dev.cambiopulse.core.network.AwesomeApiService
 import dev.cambiopulse.core.network.BuildConfig
+import dev.cambiopulse.core.network.MaxResponseSizeInterceptor
 import dev.cambiopulse.core.network.NetworkConstants
 import java.util.concurrent.TimeUnit
 import javax.inject.Singleton
@@ -60,6 +61,8 @@ object NetworkModule {
             .connectTimeout(NetworkConstants.CONNECT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
             .readTimeout(NetworkConstants.READ_TIMEOUT_SECONDS, TimeUnit.SECONDS)
             .writeTimeout(NetworkConstants.WRITE_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .callTimeout(NetworkConstants.CALL_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .addInterceptor(MaxResponseSizeInterceptor())
             .addInterceptor { chain ->
                 val request = chain.request().newBuilder()
                     .header(NetworkConstants.USER_AGENT_HEADER, NetworkConstants.USER_AGENT_VALUE)

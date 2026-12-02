@@ -1,8 +1,8 @@
 /**
  * Módulo `:app` — Activity principal que hospeda a árvore Jetpack Compose.
  *
- * Configura renderização edge-to-edge e aplica o tema Material 3 do projeto ao
- * redor do navegador principal [AppNavHost].
+ * Configura renderização edge-to-edge, ativa proteção contra Tapjacking
+ * (`filterTouchesWhenObscured`) e aplica o tema Material 3 ao redor do [AppNavHost].
  *
  * Conteúdo:
  * - [MainActivity]: ponto de entrada visual da aplicação.
@@ -24,13 +24,15 @@ import dev.cambiopulse.ui.theme.CambioPulseTheme
 class MainActivity : ComponentActivity() {
 
     /**
-     * Inicializa a interface Compose com suporte a borda a borda (edge-to-edge).
+     * Inicializa a interface Compose com suporte edge-to-edge e proteção anti-Tapjacking.
      *
      * @param savedInstanceState Estado restaurado pelo sistema após recriação de processo.
      * @return Sem retorno.
      */
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Protecao anti-Tapjacking: descarta toques quando outro app sobrepoe a tela
+        window.decorView.filterTouchesWhenObscured = true
         enableEdgeToEdge()
         setContent {
             CambioPulseTheme {

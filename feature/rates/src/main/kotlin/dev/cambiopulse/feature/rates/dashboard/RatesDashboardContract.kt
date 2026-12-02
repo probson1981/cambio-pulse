@@ -13,6 +13,7 @@
 package dev.cambiopulse.feature.rates.dashboard
 
 import dev.cambiopulse.core.model.CurrencyRate
+import dev.cambiopulse.core.model.EnvironmentSecurityReport
 
 /**
  * Constantes de comportamento da camada de apresentação do dashboard de cotações.
@@ -45,6 +46,9 @@ enum class RateFilter(val label: String) {
  * @property isOfflineMode Verdadeiro quando a última sincronização falhou mas há cache local.
  * @property errorMessage Mensagem exibida em tela cheia quando falha sem cache algum.
  * @property lastUpdatedEpochSeconds Timestamp da cotação mais recente salva localmente.
+ * @property isPrivacyDialogVisible Indica se o diálogo de Privacidade (LGPD) e Segurança está aberto.
+ * @property securityReport Relatório informativo de integridade do dispositivo em execução.
+ * @property isLocalDataClearedMessageVisible Exibe confirmação após limpeza local de dados.
  */
 data class RatesDashboardUiState(
     val rates: List<CurrencyRate> = emptyList(),
@@ -55,6 +59,9 @@ data class RatesDashboardUiState(
     val isOfflineMode: Boolean = false,
     val errorMessage: String? = null,
     val lastUpdatedEpochSeconds: Long? = null,
+    val isPrivacyDialogVisible: Boolean = false,
+    val securityReport: EnvironmentSecurityReport = EnvironmentSecurityReport(),
+    val isLocalDataClearedMessageVisible: Boolean = false,
 )
 
 /**
@@ -75,4 +82,16 @@ sealed interface RatesDashboardEvent {
         val pairCode: String,
         val currentlyFavorite: Boolean,
     ) : RatesDashboardEvent
+
+    /** Abre o diálogo de transparência LGPD e integridade de segurança. */
+    data object OpenPrivacyDialog : RatesDashboardEvent
+
+    /** Fecha o diálogo de Privacidade e Segurança. */
+    data object DismissPrivacyDialog : RatesDashboardEvent
+
+    /** Solicita a exclusão completa do cache e dos favoritos locais (direito LGPD). */
+    data object ClearLocalDataRequested : RatesDashboardEvent
+
+    /** Dispensa o aviso de confirmação após a limpeza local de dados. */
+    data object DismissDataClearedMessage : RatesDashboardEvent
 }

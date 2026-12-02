@@ -15,6 +15,8 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import dev.cambiopulse.core.data.repository.RatesRepository
 import dev.cambiopulse.core.model.CurrencyCategory
 import dev.cambiopulse.core.model.CurrencyRate
+import dev.cambiopulse.core.model.EnvironmentSecurityReport
+import dev.cambiopulse.core.model.SecurityEnvironmentProvider
 import javax.inject.Inject
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -33,16 +35,20 @@ private const val DEFAULT_SYNC_ERROR_MESSAGE: String =
  * ViewModel responsável por expor o [RatesDashboardUiState] e processar [RatesDashboardEvent].
  *
  * @property ratesRepository Repositório Offline-First de cotações e favoritos.
+ * @property securityEnvironmentProvider Inspetor não bloqueante de integridade do ambiente.
  */
 @OptIn(FlowPreview::class)
 @HiltViewModel
 class RatesDashboardViewModel @Inject constructor(
     private val ratesRepository: RatesRepository,
+    private val securityEnvironmentProvider: SecurityEnvironmentProvider,
 ) : ViewModel() {
 
     private val searchQueryFlow = MutableStateFlow("")
     private val selectedFilterFlow = MutableStateFlow(RateFilter.ALL)
-    private val syncStatusFlow = MutableStateFlow(SyncStatusState())
+    private val controlStateFlow = MutableStateFlow(
+        DashboardControlState(securityReport = securityEnvironmentProvider.inspect()),
+    )
 
     private val debouncedQueryFlow = searchQueryFlow.debounce(
         RatesDashboardConstants.SEARCH_DEBOUNCE_MILLIS,
@@ -56,8 +62,8 @@ class RatesDashboardViewModel @Inject constructor(
         searchQueryFlow,
         debouncedQueryFlow,
         selectedFilterFlow,
-        syncStatusFlow,
-    ) { allRates, rawQuery, debouncedQuery, selectedFilter, syncState ->
+        controlStateFlow,
+    ) { allRates, rawQuery, debouncedQuery, selectedFilter, control ->
         val filteredRates = filterRates(
             rates = allRates,
             query = debouncedQuery,
@@ -68,15 +74,18 @@ class RatesDashboardViewModel @Inject constructor(
             rates = filteredRates,
             searchQuery = rawQuery,
             selectedFilter = selectedFilter,
-            isInitialLoading = !hasCache && syncState.isSyncing,
-            isRefreshing = hasCache && syncState.isSyncing,
-            isOfflineMode = hasCache && syncState.lastSyncFailed,
-            errorMessage = if (!hasCache && syncState.lastSyncFailed) {
-                syncState.errorMessage
+            isInitialLoading = !hasCache && control.isSyncing,
+            isRefreshing = hasCache && control.isSyncing,
+            isOfflineMode = hasCache && control.lastSyncFailed,
+            errorMessage = if (!hasCache && control.lastSyncFailed) {
+                control.errorMessage
             } else {
                 null
             },
             lastUpdatedEpochSeconds = allRates.maxOfOrNull { it.updatedAtEpochSeconds },
+            isPrivacyDialogVisible = control.isPrivacyDialogVisible,
+            securityReport = control.securityReport,
+            isLocalDataClearedMessageVisible = control.isLocalDataClearedMessageVisible,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -113,6 +122,23 @@ class RatesDashboardViewModel @Inject constructor(
                     )
                 }
             }
+            RatesDashboardEvent.OpenPrivacyDialog -> {
+                controlStateFlow.update {
+                    it.copy(
+                        isPrivacyDialogVisible = true,
+                        securityReport = securityEnvironmentProvider.inspect(),
+                    )
+                }
+            }
+            RatesDashboardEvent.DismissPrivacyDialog -> {
+                controlStateFlow.update { it.copy(isPrivacyDialogVisible = false) }
+            }
+            RatesDashboardEvent.ClearLocalDataRequested -> {
+                clearAllLocalData()
+            }
+            RatesDashboardEvent.DismissDataClearedMessage -> {
+                controlStateFlow.update { it.copy(isLocalDataClearedMessageVisible = false) }
+            }
         }
     }
 
@@ -122,22 +148,48 @@ class RatesDashboardViewModel @Inject constructor(
      * @return Sem retorno.
      */
     private fun refreshRates() {
-        if (syncStatusFlow.value.isSyncing) {
+        if (controlStateFlow.value.isSyncing) {
             return
         }
         viewModelScope.launch {
-            syncStatusFlow.update { it.copy(isSyncing = true, errorMessage = null) }
+            controlStateFlow.update {
+                it.copy(
+                    isSyncing = true,
+                    errorMessage = null,
+                    isLocalDataClearedMessageVisible = false,
+                )
+            }
             val result = ratesRepository.syncRates()
-            syncStatusFlow.update {
+            controlStateFlow.update { current ->
                 if (result.isSuccess) {
-                    SyncStatusState(isSyncing = false, lastSyncFailed = false, errorMessage = null)
+                    current.copy(isSyncing = false, lastSyncFailed = false, errorMessage = null)
                 } else {
-                    SyncStatusState(
+                    current.copy(
                         isSyncing = false,
                         lastSyncFailed = true,
                         errorMessage = DEFAULT_SYNC_ERROR_MESSAGE,
                     )
                 }
+            }
+        }
+    }
+
+    /**
+     * Executa a remoção completa de cache e favoritos locais atendendo ao direito LGPD
+     * de eliminação de dados armazenados no dispositivo.
+     *
+     * @return Sem retorno.
+     */
+    private fun clearAllLocalData() {
+        viewModelScope.launch {
+            ratesRepository.clearAllLocalData()
+            controlStateFlow.update {
+                it.copy(
+                    isPrivacyDialogVisible = false,
+                    lastSyncFailed = false,
+                    errorMessage = null,
+                    isLocalDataClearedMessageVisible = true,
+                )
             }
         }
     }
@@ -174,15 +226,21 @@ class RatesDashboardViewModel @Inject constructor(
     }
 
     /**
-     * Estado interno auxiliar que acompanha o ciclo da requisição de sincronização.
+     * Estado interno auxiliar que acompanha sincronização, diálogo LGPD e relatório de segurança.
      *
      * @property isSyncing Indica requisição em andamento.
      * @property lastSyncFailed Indica que a última tentativa terminou com falha.
      * @property errorMessage Mensagem amigável para exibição caso não exista cache.
+     * @property isPrivacyDialogVisible Indica exibição do diálogo de Privacidade e Segurança.
+     * @property securityReport Resultado mais recente do inspetor de integridade.
+     * @property isLocalDataClearedMessageVisible Sinaliza exibição da confirmação de limpeza.
      */
-    private data class SyncStatusState(
+    private data class DashboardControlState(
         val isSyncing: Boolean = false,
         val lastSyncFailed: Boolean = false,
         val errorMessage: String? = null,
+        val isPrivacyDialogVisible: Boolean = false,
+        val securityReport: EnvironmentSecurityReport = EnvironmentSecurityReport(),
+        val isLocalDataClearedMessageVisible: Boolean = false,
     )
 }

@@ -116,4 +116,14 @@ class FakeRatesRepository : RatesRepository {
             }
         }
     }
+
+    /**
+     * Remove todas as cotações e históricos armazenados em memória.
+     *
+     * @return Sem retorno.
+     */
+    override suspend fun clearAllLocalData() {
+        ratesFlow.value = emptyList()
+        historyByPeriod.value = emptyMap()
+    }
 }
