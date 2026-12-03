@@ -143,4 +143,10 @@ cambio-pulse/
 
 ## Capturas de Tela
 
-> *Seção reservada para screenshots e GIFs após a execução no emulador/dispositivo.*
+| Watchlist (Todos) | Favoritos | Moedas (FIAT) |
+| :---: | :---: | :---: |
+| <img src="docs/screenshots/01-watchlist-all.png" alt="Watchlist com todas as cotações" width="220" /> | <img src="docs/screenshots/02-watchlist-favorites.png" alt="Filtro de moedas favoritas" width="220" /> | <img src="docs/screenshots/03-watchlist-fiat.png" alt="Filtro de moedas fiduciárias" width="220" /> |
+
+| Criptomoedas | Conversor Offline (`BigDecimal`) |
+| :---: | :---: |
+| <img src="docs/screenshots/04-watchlist-crypto.png" alt="Filtro de criptomoedas" width="220" /> | <img src="docs/screenshots/05-converter-offline.png" alt="Conversor monetário offline" width="220" /> |
