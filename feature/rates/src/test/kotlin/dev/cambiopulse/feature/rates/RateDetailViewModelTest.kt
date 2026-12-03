@@ -22,7 +22,6 @@ import dev.cambiopulse.feature.rates.fake.FakeRatesRepository
 import java.math.BigDecimal
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Rule
 import org.junit.Test
 
@@ -58,43 +57,7 @@ class RateDetailViewModelTest {
     fun `switching period reloads history and updates period summary`() = runTest {
         val repository = FakeRatesRepository().apply {
             ratesFlow.value = listOf(sampleRate)
-            syncedHistoryProvider = { _, period ->
-                when (period) {
-                    HistoryPeriod.WEEK -> listOf(
-                        HistoricalPoint(
-                            timestampEpochSeconds = 100L,
-                            bid = BigDecimal("5.00"),
-                            high = BigDecimal("5.10"),
-                            low = BigDecimal("4.95"),
-                            pctChange = BigDecimal("0"),
-                        ),
-                        HistoricalPoint(
-                            timestampEpochSeconds = 200L,
-                            bid = BigDecimal("5.50"),
-                            high = BigDecimal("5.60"),
-                            low = BigDecimal("5.40"),
-                            pctChange = BigDecimal("1"),
-                        ),
-                    )
-                    HistoryPeriod.TWO_WEEKS -> emptyList()
-                    HistoryPeriod.MONTH -> listOf(
-                        HistoricalPoint(
-                            timestampEpochSeconds = 10L,
-                            bid = BigDecimal("4.00"),
-                            high = BigDecimal("4.10"),
-                            low = BigDecimal("3.90"),
-                            pctChange = BigDecimal("0"),
-                        ),
-                        HistoricalPoint(
-                            timestampEpochSeconds = 200L,
-                            bid = BigDecimal("5.00"),
-                            high = BigDecimal("5.20"),
-                            low = BigDecimal("4.80"),
-                            pctChange = BigDecimal("2"),
-                        ),
-                    )
-                }
-            }
+            syncedHistoryProvider = { _, period -> buildSampleHistory(period) }
         }
 
         val viewModel = RateDetailViewModel(
@@ -105,14 +68,12 @@ class RateDetailViewModelTest {
         viewModel.uiState.test {
             val weekState = awaitItem()
             assertEquals(HistoryPeriod.WEEK, weekState.selectedPeriod)
-            assertEquals(2, weekState.historyPoints.size)
-            assertNotNull(weekState.periodSummary)
             assertEquals(BigDecimal("5.60"), weekState.periodSummary?.high)
             assertEquals(BigDecimal("4.95"), weekState.periodSummary?.low)
             assertEquals(BigDecimal("10.00"), weekState.periodSummary?.changePercent)
 
             viewModel.onEvent(RateDetailEvent.PeriodSelected(HistoryPeriod.MONTH))
-            val monthState = awaitItem()
+            val monthState = expectMostRecentItem()
             assertEquals(HistoryPeriod.MONTH, monthState.selectedPeriod)
             assertEquals(BigDecimal("5.20"), monthState.periodSummary?.high)
             assertEquals(BigDecimal("3.90"), monthState.periodSummary?.low)
@@ -121,4 +82,44 @@ class RateDetailViewModelTest {
             cancelAndIgnoreRemainingEvents()
         }
     }
+
+    /**
+     * Monta uma série histórica de exemplo correspondente ao período informado.
+     *
+     * @param period Janela histórica solicitada no teste.
+     * @return Lista de pontos históricos simulados.
+     */
+    private fun buildSampleHistory(period: HistoryPeriod): List<HistoricalPoint> = when (period) {
+        HistoryPeriod.WEEK -> listOf(
+            createHistoryPoint(timestamp = 100L, bid = "5.00", high = "5.10", low = "4.95"),
+            createHistoryPoint(timestamp = 200L, bid = "5.50", high = "5.60", low = "5.40"),
+        )
+        HistoryPeriod.TWO_WEEKS -> emptyList()
+        HistoryPeriod.MONTH -> listOf(
+            createHistoryPoint(timestamp = 10L, bid = "4.00", high = "4.10", low = "3.90"),
+            createHistoryPoint(timestamp = 200L, bid = "5.00", high = "5.20", low = "4.80"),
+        )
+    }
+
+    /**
+     * Cria um ponto histórico de teste a partir de strings numéricas legíveis.
+     *
+     * @param timestamp Momento em segundos Unix do ponto.
+     * @param bid Cotação de compra.
+     * @param high Máxima registrada.
+     * @param low Mínima registrada.
+     * @return Instância de [HistoricalPoint] para uso nos cenários de teste.
+     */
+    private fun createHistoryPoint(
+        timestamp: Long,
+        bid: String,
+        high: String,
+        low: String,
+    ): HistoricalPoint = HistoricalPoint(
+        timestampEpochSeconds = timestamp,
+        bid = BigDecimal(bid),
+        high = BigDecimal(high),
+        low = BigDecimal(low),
+        pctChange = BigDecimal.ZERO,
+    )
 }

@@ -7,6 +7,13 @@
  * Conteúdo:
  * - [ChartConstants]: constantes geométricas, de animação e opacidade do gráfico.
  * - [RateLineChart]: componente Composable desenhado nativamente com `Canvas`.
+ * - [ChartHeaderReadout]: cabeçalho com data e valor do ponto inspecionado.
+ * - [ChartDateFooter]: rodapé com datas inicial e final da janela exibida.
+ * - [drawChartGrid]: rotina auxiliar de desenho das linhas de grade tracejadas.
+ * - [computeChartCoordinates]: rotina auxiliar de cálculo de coordenadas normalizadas.
+ * - [drawChartSeries]: rotina auxiliar de traçado da curva e gradiente animado.
+ * - [drawActivePointIndicator]: rotina auxiliar de destaque do ponto selecionado.
+ * - [resolvePointIndex]: converte toque horizontal no índice do ponto mais próximo.
  */
 package dev.cambiopulse.feature.rates.detail.components
 
@@ -40,6 +47,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.pointer.pointerInput
@@ -121,23 +129,7 @@ fun RateLineChart(
             verticalArrangement = Arrangement.spacedBy(ChartConstants.ELEMENT_SPACING),
         ) {
             if (inspectedPoint != null) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = RateFormatter.formatShortDate(inspectedPoint.timestampEpochSeconds),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Text(
-                        text = RateFormatter.formatBrl(inspectedPoint.bid),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = lineColor,
-                    )
-                }
+                ChartHeaderReadout(point = inspectedPoint, accentColor = lineColor)
             }
 
             Canvas(
@@ -170,118 +162,249 @@ fun RateLineChart(
                 if (points.isEmpty()) {
                     return@Canvas
                 }
-
                 val verticalPadding = size.height * ChartConstants.VERTICAL_PADDING_RATIO
                 val usableHeight = (size.height - (verticalPadding * ChartConstants.HALF_DIVISOR))
                     .coerceAtLeast(ChartConstants.MIN_CANVAS_HEIGHT_PX)
-                val valueRange = maxValue - minValue
 
-                // Desenha linhas horizontais de referência visual
-                val dashEffect = PathEffect.dashPathEffect(
-                    floatArrayOf(ChartConstants.DASH_INTERVAL_PX, ChartConstants.DASH_GAP_PX),
+                drawChartGrid(
+                    gridColor = gridColor,
+                    verticalPadding = verticalPadding,
+                    usableHeight = usableHeight,
                 )
-                for (step in 0..ChartConstants.GRID_LINE_STEPS) {
-                    val fraction = step.toFloat() / ChartConstants.GRID_LINE_STEPS.toFloat()
-                    val y = verticalPadding + (usableHeight * fraction)
-                    drawLine(
-                        color = gridColor,
-                        start = Offset(ChartConstants.ZERO_PROGRESS, y),
-                        end = Offset(size.width, y),
-                        strokeWidth = ChartConstants.GUIDE_STROKE_WIDTH_DP.toPx(),
-                        pathEffect = dashEffect,
-                    )
-                }
 
-                val coordinates = points.mapIndexed { index, point ->
-                    val x = if (points.size == 1) {
-                        size.width / ChartConstants.HALF_DIVISOR
-                    } else {
-                        (index.toFloat() / (points.size - 1).toFloat()) * size.width
-                    }
-                    val normalizedY = if (valueRange == ChartConstants.ZERO_PROGRESS) {
-                        ChartConstants.CENTER_RATIO
-                    } else {
-                        (point.bid.toFloat() - minValue) / valueRange
-                    }
-                    val y = verticalPadding + usableHeight * (ChartConstants.FULL_PROGRESS - normalizedY)
-                    Offset(x = x, y = y)
-                }
+                val coordinates = computeChartCoordinates(
+                    points = points,
+                    minValue = minValue,
+                    maxValue = maxValue,
+                )
 
-                val linePath = Path().apply {
-                    coordinates.forEachIndexed { index, offset ->
-                        if (index == 0) moveTo(offset.x, offset.y) else lineTo(offset.x, offset.y)
-                    }
-                }
+                drawChartSeries(
+                    coordinates = coordinates,
+                    lineColor = lineColor,
+                    drawProgress = drawProgress,
+                )
 
-                val fillPath = Path().apply {
-                    addPath(linePath)
-                    lineTo(coordinates.last().x, size.height)
-                    lineTo(coordinates.first().x, size.height)
-                    close()
-                }
-
-                clipRect(right = size.width * drawProgress) {
-                    drawPath(
-                        path = fillPath,
-                        brush = Brush.verticalGradient(
-                            colors = listOf(
-                                lineColor.copy(alpha = ChartConstants.TOP_GRADIENT_ALPHA),
-                                Color.Transparent.copy(alpha = ChartConstants.BOTTOM_GRADIENT_ALPHA),
-                            ),
-                        ),
-                    )
-                    drawPath(
-                        path = linePath,
-                        color = lineColor,
-                        style = Stroke(
-                            width = ChartConstants.LINE_STROKE_WIDTH_DP.toPx(),
-                            cap = StrokeCap.Round,
-                            join = StrokeJoin.Round,
-                        ),
-                    )
-                }
-
-                val activeIndex = selectedIndex ?: (coordinates.size - 1)
-                val activeCoordinate = coordinates.getOrNull(activeIndex)
-                if (activeCoordinate != null) {
-                    drawLine(
-                        color = guideColor,
-                        start = Offset(activeCoordinate.x, 0f),
-                        end = Offset(activeCoordinate.x, size.height),
-                        strokeWidth = ChartConstants.GUIDE_STROKE_WIDTH_DP.toPx(),
-                    )
-                    drawCircle(
-                        color = lineColor,
-                        radius = ChartConstants.POINT_OUTER_RADIUS_DP.toPx(),
-                        center = activeCoordinate,
-                    )
-                    drawCircle(
-                        color = surfaceColor,
-                        radius = ChartConstants.POINT_INNER_RADIUS_DP.toPx(),
-                        center = activeCoordinate,
-                    )
-                }
+                drawActivePointIndicator(
+                    activeCoordinate = coordinates.getOrNull(selectedIndex ?: (coordinates.size - 1)),
+                    lineColor = lineColor,
+                    guideColor = guideColor,
+                    surfaceColor = surfaceColor,
+                )
             }
 
             if (points.size > 1) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(
-                        text = RateFormatter.formatShortDate(points.first().timestampEpochSeconds),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Text(
-                        text = RateFormatter.formatShortDate(points.last().timestampEpochSeconds),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+                ChartDateFooter(
+                    firstTimestamp = points.first().timestampEpochSeconds,
+                    lastTimestamp = points.last().timestampEpochSeconds,
+                )
             }
         }
     }
+}
+
+/**
+ * Exibe a data e o valor exato do ponto atualmente destacado no gráfico.
+ *
+ * @param point Ponto histórico selecionado pelo usuário ou o mais recente.
+ * @param accentColor Cor principal utilizada para destacar o valor monetário.
+ * @return Sem retorno (componente visual Composable).
+ */
+@Composable
+private fun ChartHeaderReadout(
+    point: HistoricalPoint,
+    accentColor: Color,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = RateFormatter.formatShortDate(point.timestampEpochSeconds),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            text = RateFormatter.formatBrl(point.bid),
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = accentColor,
+        )
+    }
+}
+
+/**
+ * Exibe no rodapé do gráfico as datas inicial e final da série plotada.
+ *
+ * @param firstTimestamp Timestamp Unix do primeiro ponto da série.
+ * @param lastTimestamp Timestamp Unix do último ponto da série.
+ * @return Sem retorno (componente visual Composable).
+ */
+@Composable
+private fun ChartDateFooter(
+    firstTimestamp: Long,
+    lastTimestamp: Long,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(
+            text = RateFormatter.formatShortDate(firstTimestamp),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            text = RateFormatter.formatShortDate(lastTimestamp),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+/**
+ * Desenha linhas de grade horizontais tracejadas para referência visual de variação.
+ *
+ * @param gridColor Cor suave aplicada às linhas horizontais.
+ * @param verticalPadding Margem superior e inferior reservada dentro do Canvas.
+ * @param usableHeight Altura útil interna entre as linhas de topo e base.
+ * @return Sem retorno.
+ */
+private fun DrawScope.drawChartGrid(
+    gridColor: Color,
+    verticalPadding: Float,
+    usableHeight: Float,
+) {
+    val dashEffect = PathEffect.dashPathEffect(
+        floatArrayOf(ChartConstants.DASH_INTERVAL_PX, ChartConstants.DASH_GAP_PX),
+    )
+    for (step in 0..ChartConstants.GRID_LINE_STEPS) {
+        val fraction = step.toFloat() / ChartConstants.GRID_LINE_STEPS.toFloat()
+        val y = verticalPadding + (usableHeight * fraction)
+        drawLine(
+            color = gridColor,
+            start = Offset(ChartConstants.ZERO_PROGRESS, y),
+            end = Offset(size.width, y),
+            strokeWidth = ChartConstants.GUIDE_STROKE_WIDTH_DP.toPx(),
+            pathEffect = dashEffect,
+        )
+    }
+}
+
+/**
+ * Converte a lista de pontos históricos em coordenadas de tela dentro do Canvas.
+ *
+ * @param points Lista cronológica de [HistoricalPoint].
+ * @param minValue Menor cotação presente na série.
+ * @param maxValue Maior cotação presente na série.
+ * @return Lista de posições [Offset] correspondentes a cada ponto histórico.
+ */
+private fun DrawScope.computeChartCoordinates(
+    points: List<HistoricalPoint>,
+    minValue: Float,
+    maxValue: Float,
+): List<Offset> {
+    val verticalPadding = size.height * ChartConstants.VERTICAL_PADDING_RATIO
+    val usableHeight = (size.height - (verticalPadding * ChartConstants.HALF_DIVISOR))
+        .coerceAtLeast(ChartConstants.MIN_CANVAS_HEIGHT_PX)
+    val valueRange = maxValue - minValue
+    return points.mapIndexed { index, point ->
+        val x = if (points.size == 1) {
+            size.width / ChartConstants.HALF_DIVISOR
+        } else {
+            (index.toFloat() / (points.size - 1).toFloat()) * size.width
+        }
+        val normalizedY = if (valueRange == ChartConstants.ZERO_PROGRESS) {
+            ChartConstants.CENTER_RATIO
+        } else {
+            (point.bid.toFloat() - minValue) / valueRange
+        }
+        val y = verticalPadding + usableHeight * (ChartConstants.FULL_PROGRESS - normalizedY)
+        Offset(x = x, y = y)
+    }
+}
+
+/**
+ * Traça a curva de preço e a área gradiente abaixo dela respeitando o progresso animado.
+ *
+ * @param coordinates Coordenadas já mapeadas para o espaço do Canvas.
+ * @param lineColor Cor da linha e base do gradiente.
+ * @param drawProgress Fração animada de revelação horizontal (`0f..1f`).
+ * @return Sem retorno.
+ */
+private fun DrawScope.drawChartSeries(
+    coordinates: List<Offset>,
+    lineColor: Color,
+    drawProgress: Float,
+) {
+    val linePath = Path().apply {
+        coordinates.forEachIndexed { index, offset ->
+            if (index == 0) moveTo(offset.x, offset.y) else lineTo(offset.x, offset.y)
+        }
+    }
+    val fillPath = Path().apply {
+        addPath(linePath)
+        lineTo(coordinates.last().x, size.height)
+        lineTo(coordinates.first().x, size.height)
+        close()
+    }
+
+    clipRect(right = size.width * drawProgress) {
+        drawPath(
+            path = fillPath,
+            brush = Brush.verticalGradient(
+                colors = listOf(
+                    lineColor.copy(alpha = ChartConstants.TOP_GRADIENT_ALPHA),
+                    Color.Transparent.copy(alpha = ChartConstants.BOTTOM_GRADIENT_ALPHA),
+                ),
+            ),
+        )
+        drawPath(
+            path = linePath,
+            color = lineColor,
+            style = Stroke(
+                width = ChartConstants.LINE_STROKE_WIDTH_DP.toPx(),
+                cap = StrokeCap.Round,
+                join = StrokeJoin.Round,
+            ),
+        )
+    }
+}
+
+/**
+ * Desenha a linha vertical guia e o marcador circular do ponto ativo no gráfico.
+ *
+ * @param activeCoordinate Coordenada do ponto destacado ou `null` se inexistente.
+ * @param lineColor Cor externa do marcador circular.
+ * @param guideColor Cor da linha guia vertical.
+ * @param surfaceColor Cor interna do marcador para contraste limpo.
+ * @return Sem retorno.
+ */
+private fun DrawScope.drawActivePointIndicator(
+    activeCoordinate: Offset?,
+    lineColor: Color,
+    guideColor: Color,
+    surfaceColor: Color,
+) {
+    if (activeCoordinate == null) {
+        return
+    }
+    drawLine(
+        color = guideColor,
+        start = Offset(activeCoordinate.x, ChartConstants.ZERO_PROGRESS),
+        end = Offset(activeCoordinate.x, size.height),
+        strokeWidth = ChartConstants.GUIDE_STROKE_WIDTH_DP.toPx(),
+    )
+    drawCircle(
+        color = lineColor,
+        radius = ChartConstants.POINT_OUTER_RADIUS_DP.toPx(),
+        center = activeCoordinate,
+    )
+    drawCircle(
+        color = surfaceColor,
+        radius = ChartConstants.POINT_INNER_RADIUS_DP.toPx(),
+        center = activeCoordinate,
+    )
 }
 
 /**

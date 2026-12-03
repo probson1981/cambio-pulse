@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 
 private const val DECIMAL_SEPARATOR_COMMA: Char = ','
 private const val DECIMAL_SEPARATOR_DOT: Char = '.'
@@ -38,8 +39,9 @@ class ConverterViewModel @Inject constructor(
 ) : ViewModel() {
 
     private val amountInputFlow = MutableStateFlow(ConverterConstants.DEFAULT_INPUT_AMOUNT)
-    private val fromCodeFlow = MutableStateFlow(ConverterConstants.DEFAULT_FROM_CODE)
-    private val toCodeFlow = MutableStateFlow(ConverterConstants.DEFAULT_TO_CODE)
+    private val selectedPairFlow = MutableStateFlow(
+        ConverterConstants.DEFAULT_FROM_CODE to ConverterConstants.DEFAULT_TO_CODE,
+    )
 
     /**
      * Fluxo de estado observado pela interface do conversor.
@@ -47,9 +49,8 @@ class ConverterViewModel @Inject constructor(
     val uiState: StateFlow<ConverterUiState> = combine(
         ratesRepository.observeRates(),
         amountInputFlow,
-        fromCodeFlow,
-        toCodeFlow,
-    ) { rates, amountInput, fromCode, toCode ->
+        selectedPairFlow,
+    ) { rates, amountInput, (fromCode, toCode) ->
         val options = buildCurrencyOptions(rates)
         val ratesInBrl = rates.associate { it.code to it.bid }
         val parsedAmount = parseInputAmount(amountInput)
@@ -90,15 +91,13 @@ class ConverterViewModel @Inject constructor(
                 amountInputFlow.value = sanitizeNumericInput(event.rawInput)
             }
             is ConverterEvent.FromCurrencySelected -> {
-                fromCodeFlow.value = event.code
+                selectedPairFlow.update { (_, currentTo) -> event.code to currentTo }
             }
             is ConverterEvent.ToCurrencySelected -> {
-                toCodeFlow.value = event.code
+                selectedPairFlow.update { (currentFrom, _) -> currentFrom to event.code }
             }
             ConverterEvent.SwapCurrencies -> {
-                val previousFrom = fromCodeFlow.value
-                fromCodeFlow.value = toCodeFlow.value
-                toCodeFlow.value = previousFrom
+                selectedPairFlow.update { (currentFrom, currentTo) -> currentTo to currentFrom }
             }
         }
     }

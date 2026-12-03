@@ -24,6 +24,8 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -50,9 +52,10 @@ class RatesDashboardViewModel @Inject constructor(
         DashboardControlState(securityReport = securityEnvironmentProvider.inspect()),
     )
 
-    private val debouncedQueryFlow = searchQueryFlow.debounce(
-        RatesDashboardConstants.SEARCH_DEBOUNCE_MILLIS,
-    )
+    private val debouncedQueryFlow = searchQueryFlow
+        .drop(1)
+        .debounce(RatesDashboardConstants.SEARCH_DEBOUNCE_MILLIS)
+        .onStart { emit(searchQueryFlow.value) }
 
     /**
      * Fluxo de estado observado pela UI, encerrado 5s após saída de tela para poupar recursos.

@@ -26,6 +26,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -52,8 +53,9 @@ class RateDetailViewModel @Inject constructor(
     private val selectedPeriodFlow = MutableStateFlow(HistoryPeriod.WEEK)
     private val historySyncFlow = MutableStateFlow(HistorySyncStatus())
 
-    private val historyFlow = selectedPeriodFlow.flatMapLatest { period ->
+    private val periodWithHistoryFlow = selectedPeriodFlow.flatMapLatest { period ->
         ratesRepository.observeHistory(pairCode = pairCode, period = period)
+            .map { points -> period to points }
     }
 
     /**
@@ -61,10 +63,10 @@ class RateDetailViewModel @Inject constructor(
      */
     val uiState: StateFlow<RateDetailUiState> = combine(
         ratesRepository.observeRate(pairCode),
-        selectedPeriodFlow,
-        historyFlow,
+        periodWithHistoryFlow,
         historySyncFlow,
-    ) { rate, period, points, syncStatus ->
+    ) { rate, periodWithPoints, syncStatus ->
+        val (period, points) = periodWithPoints
         val hasPoints = points.isNotEmpty()
         RateDetailUiState(
             rate = rate,
